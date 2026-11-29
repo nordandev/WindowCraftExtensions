@@ -9,6 +9,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const fields = ['schema', 'id', 'version', 'name', 'summary', 'author', 'license', 'min_app', 'homepage', 'entry', 'ui', 'downloads'];
 // Texts of `ui`: maximum length and whether it is required.
 const uiTexts = { title: [80, true], button: [32, true], note: [280, false], dialog: [80, true], files: [60, true] };
+// A file row has a picker; a link row has none of these.
+const pickerFields = ['dialog', 'files', 'patterns'];
 const languages = ['en', 'pl', 'de', 'fr', 'es', 'it', 'pt-BR', 'uk'];
 const releasePrefix = 'https://github.com/windowcraftdev/WindowCraftExtensions/releases/download/';
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -40,23 +42,66 @@ function checkLocalized(key, localized, limit, report) {
 }
 
 // The row WindowCraft draws for an installed extension: a button that opens
-// a file picker and runs the extension on the chosen files.
+// a file picker and runs the extension on the chosen files, or, with `link`,
+// a field for a web link and a folder to save into.
 function checkUi(ui, report) {
   if (!object(ui)) {
     report('ui must be an object');
     return;
   }
   for (const key of Object.keys(ui)) {
-    if (!Object.hasOwn(uiTexts, key) && key !== 'patterns' && key !== 'choices') report(`ui has unknown property "${key}"`);
+    if (!Object.hasOwn(uiTexts, key) && !['patterns', 'choices', 'link'].includes(key)) report(`ui has unknown property "${key}"`);
   }
+  const linkRow = Object.hasOwn(ui, 'link');
   for (const [key, [limit, required]] of Object.entries(uiTexts)) {
-    if (Object.hasOwn(ui, key)) checkLocalized(`ui.${key}`, ui[key], limit, report);
-    else if (required) report(`ui.${key} is required`);
+    const picker = pickerFields.includes(key);
+    if (Object.hasOwn(ui, key)) {
+      if (linkRow && picker) report(`ui.${key} is not allowed with ui.link`);
+      else checkLocalized(`ui.${key}`, ui[key], limit, report);
+    } else if (required && !(linkRow && picker)) report(`ui.${key} is required`);
   }
-  if (!validPatterns(ui.patterns)) {
+  if (linkRow) {
+    if (Object.hasOwn(ui, 'patterns')) report('ui.patterns is not allowed with ui.link');
+    checkLink(ui.link, report);
+  } else if (!validPatterns(ui.patterns)) {
     report('ui.patterns must look like *.jpg;*.png (lowercase extensions, at most 1000 characters)');
   }
-  if (Object.hasOwn(ui, 'choices')) checkChoices(ui.choices, report);
+  if (Object.hasOwn(ui, 'choices')) {
+    checkChoices(ui.choices, report);
+    if (linkRow && Array.isArray(ui.choices?.options) && ui.choices.options.some(option => Object.hasOwn(option ?? {}, 'patterns'))) {
+      report('ui.choices.options[].patterns is not allowed with ui.link');
+    }
+  }
+}
+
+// A lowercase domain name with at least one dot, such as youtube.com.
+const validHost = host =>
+  typeof host === 'string' &&
+  host.length >= 4 &&
+  host.length <= 253 &&
+  /^[a-z0-9.-]+$/.test(host) &&
+  host.includes('.') &&
+  host.split('.').every(label => label.length > 0 && !label.startsWith('-') && !label.endsWith('-'));
+
+// The link field. WindowCraft 1.6.0 and newer pass the link after -- and the
+// chosen folder as --out <folder>, and only for a link to one of the hosts
+// or a subdomain of one.
+function checkLink(link, report) {
+  if (!object(link)) {
+    report('ui.link must be an object');
+    return;
+  }
+  for (const key of Object.keys(link)) {
+    if (key !== 'placeholder' && key !== 'hosts') report(`ui.link has unknown property "${key}"`);
+  }
+  checkLocalized('ui.link.placeholder', link.placeholder, 60, report);
+  if (!Array.isArray(link.hosts) || link.hosts.length < 1 || link.hosts.length > 8) {
+    report('ui.link.hosts must be a list of 1 to 8 hosts');
+    return;
+  }
+  link.hosts.forEach((host, index) => {
+    if (!validHost(host)) report(`ui.link.hosts[${index}] must be a lowercase domain name such as youtube.com`);
+  });
 }
 
 // The list next to the button. WindowCraft 1.5.1 and newer pass the chosen

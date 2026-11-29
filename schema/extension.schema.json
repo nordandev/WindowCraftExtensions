@@ -405,14 +405,11 @@
     },
     "ui": {
       "type": "object",
-      "description": "The row WindowCraft shows for the installed extension: a button that opens a file picker and runs the extension on the chosen files.",
+      "description": "The row WindowCraft shows for the installed extension: a button that opens a file picker and runs the extension on the chosen files, or, with link, a field for a web link and a folder to save into.",
       "additionalProperties": false,
       "required": [
         "title",
-        "button",
-        "dialog",
-        "files",
-        "patterns"
+        "button"
       ],
       "properties": {
         "title": {
@@ -560,7 +557,77 @@
               }
             }
           }
+        },
+        "link": {
+          "type": "object",
+          "description": "WindowCraft 1.6.0 and newer show a field for a link to one of the hosts, or a subdomain of one, and a folder to save into. The extension runs as <entry> --json --lang <tag> [--to <value>] --out <folder> -- <link>. Choices cannot have patterns here.",
+          "additionalProperties": false,
+          "required": [
+            "placeholder",
+            "hosts"
+          ],
+          "properties": {
+            "placeholder": {
+              "type": "object",
+              "required": [
+                "en"
+              ],
+              "additionalProperties": false,
+              "patternProperties": {
+                "^(en|pl|de|fr|es|it|pt-BR|uk)$": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60,
+                  "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*$"
+                }
+              }
+            },
+            "hosts": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": {
+                "type": "string",
+                "minLength": 4,
+                "maxLength": 253,
+                "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$"
+              }
+            }
+          }
         }
+      },
+      "if": {
+        "required": [
+          "link"
+        ]
+      },
+      "then": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "dialog"
+              ]
+            },
+            {
+              "required": [
+                "files"
+              ]
+            },
+            {
+              "required": [
+                "patterns"
+              ]
+            }
+          ]
+        }
+      },
+      "else": {
+        "required": [
+          "dialog",
+          "files",
+          "patterns"
+        ]
       }
     }
   }
