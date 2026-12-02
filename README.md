@@ -1,6 +1,6 @@
 # WindowCraftExtensions
 
-Extensions for [WindowCraft](https://github.com/windowcraftdev/WindowCraft). Each extension is a separate Windows program written in Rust, built here and published as a GitHub release of this repository.
+Extensions for [WindowCraft](https://github.com/nordandev/WindowCraft). Each extension is a separate Windows program written in Rust, built here and published as a GitHub release of this repository.
 
 WindowCraft 1.5.0 reads [index.json](index.json) from this repository, lists the extensions on its Extensions page, and installs the one you pick after checking its SHA-256.
 

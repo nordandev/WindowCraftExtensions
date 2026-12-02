@@ -12,6 +12,8 @@ const uiTexts = { title: [80, true], button: [32, true], note: [280, false], dia
 // A file row has a picker; a link row has none of these.
 const pickerFields = ['dialog', 'files', 'patterns'];
 const languages = ['en', 'pl', 'de', 'fr', 'es', 'it', 'pt-BR', 'uk'];
+// WindowCraft 1.6.0 and older accept only this prefix. GitHub forwards it to
+// the renamed account, so it stays until those versions are gone.
 const releasePrefix = 'https://github.com/windowcraftdev/WindowCraftExtensions/releases/download/';
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const matches = (value, pattern) => typeof value === 'string' && pattern.test(value);

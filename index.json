@@ -27,7 +27,7 @@
       "author": "WindowCraft Dev Team",
       "license": "MIT AND LGPL-2.0-or-later",
       "min_app": "1.5.1",
-      "homepage": "https://github.com/windowcraftdev/WindowCraftExtensions/tree/main/extensions/file-converter",
+      "homepage": "https://github.com/nordandev/WindowCraftExtensions/tree/main/extensions/file-converter",
       "entry": "file-converter.exe",
       "ui": {
         "title": {
@@ -469,7 +469,7 @@
       "author": "WindowCraft Dev Team",
       "license": "MIT",
       "min_app": "1.5.0",
-      "homepage": "https://github.com/windowcraftdev/WindowCraftExtensions/tree/main/extensions/metadata-stripper",
+      "homepage": "https://github.com/nordandev/WindowCraftExtensions/tree/main/extensions/metadata-stripper",
       "entry": "metadata-stripper.exe",
       "ui": {
         "title": {
@@ -561,7 +561,7 @@
       "author": "WindowCraft Dev Team",
       "license": "MIT",
       "min_app": "1.6.0",
-      "homepage": "https://github.com/windowcraftdev/WindowCraftExtensions/tree/main/extensions/youtube-downloader",
+      "homepage": "https://github.com/nordandev/WindowCraftExtensions/tree/main/extensions/youtube-downloader",
       "entry": "youtube-downloader.exe",
       "ui": {
         "title": {
