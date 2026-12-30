@@ -9,5 +9,3 @@ Install it from the Extensions page of WindowCraft, or run it by hand:
 ```
 metadata-stripper.exe photo.jpg song.mp3
 ```
-
-Made by Nordan

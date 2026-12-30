@@ -42,6 +42,10 @@ jobs:
           "entry=$($manifest.entry)" >> $env:GITHUB_OUTPUT
       - name: Install ARM64 target
         run: rustup target add aarch64-pc-windows-msvc
+      - name: Check extensions
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Test extensions on x64
+        run: cargo test --workspace --release --locked
       - name: Build both architectures
         env:
           EXTENSION_ID: ${{ steps.extension.outputs.id }}

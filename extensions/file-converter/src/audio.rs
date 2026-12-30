@@ -149,7 +149,9 @@ pub fn convert(
         .read(&mut head)
         .map_err(io_error(source))?;
     let head = &head[..read];
-    if (target == Target::Wav && head.starts_with(b"RIFF") && head.get(8..12) == Some(b"WAVE"))
+    if (target == Target::Caf && head.starts_with(b"caff"))
+        || (target == Target::Au && head.starts_with(b".snd"))
+        || (target == Target::Wav && head.starts_with(b"RIFF") && head.get(8..12) == Some(b"WAVE"))
         || (target == Target::Aiff
             && head.starts_with(b"FORM")
             && matches!(head.get(8..12), Some(b"AIFF" | b"AIFC")))
@@ -170,7 +172,7 @@ pub fn convert(
     }
     if !matches!(
         target,
-        Target::Mp3 | Target::Flac | Target::Wav | Target::Aiff
+        Target::Mp3 | Target::Flac | Target::Wav | Target::Aiff | Target::Au | Target::Caf
     ) {
         return Ok(false);
     }
@@ -187,8 +189,7 @@ pub fn convert(
     match target {
         Target::Mp3 => write_mp3(&mut sound, output, progress)?,
         Target::Flac => write_flac(&mut sound, output, progress)?,
-        Target::Wav => write_pcm(&mut sound, output, false, progress)?,
-        _ => write_pcm(&mut sound, output, true, progress)?,
+        _ => write_pcm(&mut sound, output, target, progress)?,
     }
     Ok(true)
 }
@@ -198,17 +199,22 @@ fn to_int(sample: f32, bits: u32) -> i32 {
     (sample * scale).round().clamp(-scale - 1.0, scale) as i32
 }
 
-/// WAV (little-endian) or AIFF (big-endian) PCM. The sizes are filled in once
-/// the length is known.
+/// Stream integer PCM, then fill in the container header once the size is known.
 fn write_pcm(
     sound: &mut Sound,
     output: &Path,
-    aiff: bool,
+    target: Target,
     progress: &mut dyn FnMut(f32),
 ) -> Result<()> {
     let fail = io_error(output);
     let mut writer = BufWriter::with_capacity(1 << 20, File::create(output).map_err(&fail)?);
-    let header = if aiff { 54 } else { 44 };
+    let header = match target {
+        Target::Aiff => 54,
+        Target::Wav => 44,
+        Target::Au => 28,
+        Target::Caf => 68,
+        _ => return Err(Error::Reason(crate::text::Reason::Unsupported)),
+    };
     writer.write_all(&vec![0u8; header]).map_err(&fail)?;
     let bytes_per_sample = (sound.bits / 8) as usize;
     let mut data_bytes = 0u64;
@@ -221,26 +227,51 @@ fn write_pcm(
         let mut bytes = Vec::with_capacity(block.len() * bytes_per_sample);
         for sample in block {
             let value = to_int(sample, sound.bits).to_le_bytes();
-            if aiff {
+            if target != Target::Wav {
                 bytes.extend(value[..bytes_per_sample].iter().rev());
             } else {
                 bytes.extend_from_slice(&value[..bytes_per_sample]);
             }
         }
         data_bytes += bytes.len() as u64;
+        if target != Target::Caf && data_bytes > u64::from(u32::MAX) - 64 {
+            return Err(Error::Reason(crate::text::Reason::TooLarge));
+        }
         writer.write_all(&bytes).map_err(&fail)?;
     }
     if sound.channels == 0 || data_bytes == 0 {
         return Err(Error::Reason(crate::text::Reason::NoAudio));
     }
-    if data_bytes % 2 == 1 {
+    if matches!(target, Target::Wav | Target::Aiff) && data_bytes % 2 == 1 {
         writer.write_all(&[0]).map_err(&fail)?;
     }
     let mut file = writer.into_inner().map_err(|e| fail(e.into_error()))?;
     let channels = sound.channels as u16;
     let frames = data_bytes / (bytes_per_sample as u64 * u64::from(channels));
     let mut head = Vec::with_capacity(header);
-    if aiff {
+    if target == Target::Au {
+        head.extend_from_slice(b".snd");
+        head.extend_from_slice(&28u32.to_be_bytes());
+        head.extend_from_slice(&(data_bytes as u32).to_be_bytes());
+        let encoding = if sound.bits == 24 { 4u32 } else { 3u32 };
+        head.extend_from_slice(&encoding.to_be_bytes());
+        head.extend_from_slice(&sound.rate.to_be_bytes());
+        head.extend_from_slice(&u32::from(channels).to_be_bytes());
+        head.extend_from_slice(&[0; 4]);
+    } else if target == Target::Caf {
+        head.extend_from_slice(b"caff\0\x01\0\0desc");
+        head.extend_from_slice(&32u64.to_be_bytes());
+        head.extend_from_slice(&f64::from(sound.rate).to_be_bytes());
+        head.extend_from_slice(b"lpcm");
+        head.extend_from_slice(&0u32.to_be_bytes()); // Big-endian integer samples.
+        head.extend_from_slice(&(u32::from(channels) * (sound.bits / 8)).to_be_bytes());
+        head.extend_from_slice(&1u32.to_be_bytes());
+        head.extend_from_slice(&u32::from(channels).to_be_bytes());
+        head.extend_from_slice(&sound.bits.to_be_bytes());
+        head.extend_from_slice(b"data");
+        head.extend_from_slice(&(data_bytes + 4).to_be_bytes());
+        head.extend_from_slice(&0u32.to_be_bytes()); // No edits.
+    } else if target == Target::Aiff {
         let form = 4 + 26 + 16 + data_bytes + data_bytes % 2;
         head.extend_from_slice(b"FORM");
         head.extend_from_slice(&(form as u32).to_be_bytes());
@@ -267,9 +298,6 @@ fn write_pcm(
         head.extend_from_slice(&(sound.bits as u16).to_le_bytes());
         head.extend_from_slice(b"data");
         head.extend_from_slice(&(data_bytes as u32).to_le_bytes());
-    }
-    if data_bytes > u64::from(u32::MAX) - 64 {
-        return Err(Error::Reason(crate::text::Reason::TooLarge));
     }
     file.seek(SeekFrom::Start(0)).map_err(&fail)?;
     file.write_all(&head).map_err(&fail)?;
@@ -532,13 +560,7 @@ mod tests {
     fn convert_to(source: &Path, target: Target) -> std::path::PathBuf {
         let output = source.with_extension(format!("out.{}", target.extension()));
         if target == Target::Wav {
-            write_pcm(
-                &mut Sound::open(source).unwrap(),
-                &output,
-                false,
-                &mut |_| {},
-            )
-            .unwrap();
+            write_pcm(&mut Sound::open(source).unwrap(), &output, target, &mut |_| {}).unwrap();
             return output;
         }
         assert!(

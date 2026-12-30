@@ -13,16 +13,29 @@ pub fn convert(source: &Path, output: &Path, target: Target) -> Result<bool> {
         .and_then(|s| s.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    if ext == target.value() || (ext == "yml" && target == Target::Yaml) {
+    if ext == target.value()
+        || (ext == "yml" && target == Target::Yaml)
+        || (ext == "ndjson" && target == Target::Jsonl)
+    {
         return Err(Error::Already(target));
     }
-    let supported = if target == Target::Html {
-        matches!(ext.as_str(), "md" | "markdown")
-    } else {
-        matches!(ext.as_str(), "json" | "yaml" | "yml" | "toml")
-            || (ext == "csv" && target == Target::Json)
-    };
-    if !supported {
+    if ext == "pdf" && target == Target::Txt {
+        let text = pdf_extract::extract_text(source).map_err(invalid)?;
+        if text.trim().is_empty() {
+            return Err(Error::Reason(Reason::NoText));
+        }
+        std::fs::write(output, text).map_err(|e| Error::io(crate::file_name(output), e))?;
+        return Ok(true);
+    }
+    let markdown = matches!(ext.as_str(), "md" | "markdown");
+    let structured = matches!(
+        ext.as_str(),
+        "json" | "jsonl" | "ndjson" | "yaml" | "yml" | "toml" | "csv" | "tsv"
+    );
+    if !(markdown && matches!(target, Target::Html | Target::Txt)
+        || ext == "txt" && target == Target::Html
+        || structured && !matches!(target, Target::Html | Target::Txt))
+    {
         return Ok(false);
     }
     let input =
@@ -32,17 +45,34 @@ pub fn convert(source: &Path, output: &Path, target: Target) -> Result<bool> {
         Some(rest) => rest.to_owned(),
         None => input,
     };
-    let result = if target == Target::Html {
-        if !matches!(ext.as_str(), "md" | "markdown") {
-            return Ok(false);
+    let result = if target == Target::Txt {
+        use pulldown_cmark::{Event, Parser, TagEnd};
+        let mut text = String::new();
+        for event in Parser::new(&input) {
+            match event {
+                Event::Text(s) | Event::Code(s) | Event::InlineMath(s) | Event::DisplayMath(s) => {
+                    text.push_str(&s)
+                }
+                Event::SoftBreak | Event::HardBreak | Event::Rule => text.push('\n'),
+                Event::End(
+                    TagEnd::Heading(_) | TagEnd::Paragraph | TagEnd::Item | TagEnd::CodeBlock,
+                ) if !text.ends_with('\n') => text.push('\n'),
+                _ => {}
+            }
         }
+        text
+    } else if target == Target::Html {
         use pulldown_cmark::{Event, Parser, html};
         let events = Parser::new(&input).map(|event| match event {
             Event::Html(s) | Event::InlineHtml(s) => Event::Text(s),
             other => other,
         });
         let mut body = String::new();
-        html::push_html(&mut body, events);
+        if markdown {
+            html::push_html(&mut body, events);
+        } else {
+            body = format!("<pre>{}</pre>", escape(&input));
+        }
         format!(
             "<!doctype html>\n<html><head><meta charset=\"utf-8\"><title>{}</title></head><body>\n{body}</body></html>\n",
             escape(&crate::file_name(source))
@@ -55,8 +85,19 @@ pub fn convert(source: &Path, output: &Path, target: Target) -> Result<bool> {
                 let v: toml::Value = toml::from_str(&input).map_err(invalid)?;
                 serde_json::to_value(v).map_err(invalid)?
             }
-            "csv" if target == Target::Json => {
-                let mut reader = csv::Reader::from_reader(input.as_bytes());
+            "jsonl" | "ndjson" => Value::Array(
+                input
+                    .lines()
+                    .filter(|line| !line.trim().is_empty())
+                    .map(serde_json::from_str)
+                    .collect::<std::result::Result<_, _>>()
+                    .map_err(invalid)?,
+            ),
+            "csv" | "tsv" => {
+                let separator = if ext == "tsv" { b'\t' } else { b',' };
+                let mut reader = csv::ReaderBuilder::new()
+                    .delimiter(separator)
+                    .from_reader(input.as_bytes());
                 let headers = reader.headers().map_err(invalid)?.clone();
                 if headers
                     .iter()
@@ -84,6 +125,17 @@ pub fn convert(source: &Path, output: &Path, target: Target) -> Result<bool> {
         };
         match target {
             Target::Json => serde_json::to_string_pretty(&value).map_err(invalid)? + "\n",
+            Target::Jsonl => {
+                let mut lines = String::new();
+                for record in value
+                    .as_array()
+                    .map_or_else(|| std::slice::from_ref(&value), Vec::as_slice)
+                {
+                    lines.push_str(&serde_json::to_string(record).map_err(invalid)?);
+                    lines.push('\n');
+                }
+                lines
+            }
             Target::Yaml => serde_saphyr::to_string(&value).map_err(invalid)?,
             Target::Toml => {
                 if !value.is_object() || has_null(&value) {
@@ -93,8 +145,9 @@ pub fn convert(source: &Path, output: &Path, target: Target) -> Result<bool> {
             }
             // Excel reads a CSV without a BOM in the local code page, which
             // breaks every letter outside ASCII.
-            Target::Csv if matches!(ext.as_str(), "json" | "yaml" | "yml") => {
-                format!("\u{feff}{}", csv_text(&value)?)
+            Target::Csv | Target::Tsv => {
+                let separator = if target == Target::Tsv { b'\t' } else { b',' };
+                format!("\u{feff}{}", delimited_text(&value, separator)?)
             }
             _ => return Ok(false),
         }
@@ -102,6 +155,7 @@ pub fn convert(source: &Path, output: &Path, target: Target) -> Result<bool> {
     std::fs::write(output, result).map_err(|e| Error::io(crate::file_name(output), e))?;
     Ok(true)
 }
+
 fn has_null(v: &Value) -> bool {
     match v {
         Value::Null => true,
@@ -110,7 +164,7 @@ fn has_null(v: &Value) -> bool {
         _ => false,
     }
 }
-fn csv_text(value: &Value) -> Result<String> {
+fn delimited_text(value: &Value, separator: u8) -> Result<String> {
     let rows = value.as_array().ok_or(Error::Reason(Reason::Flat))?;
     let mut keys = Vec::new();
     for row in rows {
@@ -124,7 +178,7 @@ fn csv_text(value: &Value) -> Result<String> {
             }
         }
     }
-    let mut writer = csv::Writer::from_writer(Vec::new());
+    let mut writer = csv::WriterBuilder::new().delimiter(separator).from_writer(Vec::new());
     writer.write_record(&keys).map_err(invalid)?;
     for row in rows {
         writer
@@ -170,7 +224,7 @@ mod tests {
         let value: Value =
             serde_json::from_str(r#"[{"z":"a,b","a":"line\nnext"},{"q":"\"quoted\"","z":"x"}]"#)
                 .unwrap();
-        let csv = csv_text(&value).unwrap();
+        let csv = delimited_text(&value, b',').unwrap();
         assert!(csv.starts_with("z,a,q\n"));
         let d = tempfile::tempdir().unwrap();
         let input = d.path().join("in.csv");
@@ -251,6 +305,6 @@ mod tests {
                 Err(Error::Reason(Reason::Toml))
             ));
         }
-        assert!(csv_text(&serde_json::json!([{"a":{}}])).is_err());
+        assert!(delimited_text(&serde_json::json!([{"a":{}}]), b',').is_err());
     }
 }

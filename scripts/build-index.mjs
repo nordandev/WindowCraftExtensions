@@ -69,14 +69,11 @@ function checkUi(ui, report) {
     report('ui.patterns must look like *.jpg;*.png (lowercase extensions, at most 1000 characters)');
   }
   if (Object.hasOwn(ui, 'choices')) {
-    checkChoices(ui.choices, report);
-    if (linkRow && Array.isArray(ui.choices?.options) && ui.choices.options.some(option => Object.hasOwn(option ?? {}, 'patterns'))) {
-      report('ui.choices.options[].patterns is not allowed with ui.link');
-    }
+    checkChoices(ui.choices, linkRow, report);
   }
 }
 
-// A lowercase domain name with at least one dot, such as youtube.com.
+// A lowercase domain name with at least one dot, such as example.org.
 const validHost = host =>
   typeof host === 'string' &&
   host.length >= 4 &&
@@ -102,29 +99,34 @@ function checkLink(link, report) {
     return;
   }
   link.hosts.forEach((host, index) => {
-    if (!validHost(host)) report(`ui.link.hosts[${index}] must be a lowercase domain name such as youtube.com`);
+    if (!validHost(host)) report(`ui.link.hosts[${index}] must be a lowercase domain name such as example.org`);
   });
 }
 
 // The list next to the button. WindowCraft 1.5.1 and newer pass the chosen
 // value as --to <value>, so a value is a short word that cannot look like
 // an option.
-function checkChoices(choices, report) {
+function checkChoices(choices, linkRow, report) {
   if (!object(choices)) {
     report('ui.choices must be an object');
     return;
   }
   for (const key of Object.keys(choices)) {
-    if (key !== 'label' && key !== 'options') report(`ui.choices has unknown property "${key}"`);
+    if (!['label', 'options', 'additional'].includes(key)) report(`ui.choices has unknown property "${key}"`);
   }
   checkLocalized('ui.choices.label', choices.label, 40, report);
-  if (!Array.isArray(choices.options) || choices.options.length < 1 || choices.options.length > 40) {
-    report('ui.choices.options must be a list of 1 to 40 options');
-    return;
-  }
   const seen = new Set();
-  choices.options.forEach((option, index) => {
-    const key = `ui.choices.options[${index}]`;
+  for (const [field, min] of [['options', 1], ['additional', 0]]) {
+    if (field === 'additional' && !Object.hasOwn(choices, field)) continue;
+    const list = choices[field];
+    if (!Array.isArray(list) || list.length < min || list.length > 40) {
+      report(`ui.choices.${field} must be a list of ${min} to 40 options`);
+      continue;
+    }
+    list.forEach((option, index) => checkOption(option, `ui.choices.${field}[${index}]`));
+  }
+
+  function checkOption(option, key) {
     if (!object(option)) {
       report(`${key} must be an object`);
       return;
@@ -136,10 +138,11 @@ function checkChoices(choices, report) {
     else if (seen.has(option.value)) report(`${key}.value "${option.value}" is used twice`);
     seen.add(option.value);
     checkLocalized(`${key}.label`, option.label, 40, report);
-    if (Object.hasOwn(option, 'patterns') && !validPatterns(option.patterns)) {
-      report(`${key}.patterns must look like *.jpg;*.png (lowercase extensions, at most 1000 characters)`);
+    if (Object.hasOwn(option, 'patterns')) {
+      if (linkRow) report(`${key}.patterns is not allowed with ui.link`);
+      else if (!validPatterns(option.patterns)) report(`${key}.patterns must look like *.jpg;*.png (lowercase extensions, at most 1000 characters)`);
     }
-  });
+  }
 }
 
 function validate(manifest, folder, report) {

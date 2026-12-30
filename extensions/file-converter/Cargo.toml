@@ -1,7 +1,7 @@
 # Made by Nordan
 [package]
 name = "file-converter"
-version = "1.0.0"
+version = "1.1.0"
 edition.workspace = true
 license.workspace = true
 
@@ -20,3 +20,12 @@ toml = "1.1"
 csv = "1.4"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 tempfile = { version = "3", default-features = false }
+resvg = { version = "0.45", default-features = false, features = ["text", "system-fonts"] }
+vtracer = "1.1"
+pdf-writer = "0.12"
+pdf-extract = "0.10"
+dds = "0.2"
+miniz_oxide = "0.8"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Data_Pdf", "Storage_Streams", "Win32_System_WinRT"] }

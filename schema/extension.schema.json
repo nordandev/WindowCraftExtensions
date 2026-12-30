@@ -530,7 +530,7 @@
                 "properties": {
                   "value": {
                     "type": "string",
-                    "pattern": "^[a-z0-9][a-z0-9-]{0,15}(?![sS])"
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,15}(?![\\s\\S])"
                   },
                   "label": {
                     "type": "object",
@@ -555,6 +555,12 @@
                   }
                 }
               }
+            },
+            "additional": {
+              "description": "More options for clients that support longer lists. Values must be unique across both lists.",
+              "type": "array",
+              "maxItems": 40,
+              "items": { "$ref": "#/properties/ui/properties/choices/properties/options/items" }
             }
           }
         },
@@ -602,6 +608,14 @@
         ]
       },
       "then": {
+        "properties": {
+          "choices": {
+            "properties": {
+              "options": { "items": { "not": { "required": ["patterns"] } } },
+              "additional": { "items": { "not": { "required": ["patterns"] } } }
+            }
+          }
+        },
         "not": {
           "anyOf": [
             {

@@ -2,7 +2,9 @@
 mod audio;
 mod data;
 mod image;
+mod pdf;
 mod remux;
+mod svg;
 mod target;
 mod text;
 
@@ -114,6 +116,20 @@ fn progress(out: &mut impl Write, json: bool, share: f32, step: &str) -> io::Res
     out.flush()
 }
 fn convert_file(source: &Path, target: Target, progress: &mut dyn FnMut(f32)) -> Result<PathBuf> {
+    #[cfg(windows)]
+    if source
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+        && target.family() == Family::Image
+    {
+        if target == Target::Pdf {
+            return Err(Error::Already(target));
+        }
+        if target == Target::Svg {
+            return Err(Error::Reason(text::Reason::Unsupported));
+        }
+        return pdf::render(source, target, progress);
+    }
     let output = target::output_path(source, target);
     let temporary = tempfile::Builder::new()
         .prefix(".wc-convert-")
@@ -137,6 +153,7 @@ fn convert_file(source: &Path, target: Target, progress: &mut dyn FnMut(f32)) ->
     progress(1.0);
     Ok(output)
 }
+
 fn run(args: impl IntoIterator<Item = OsString>, mut out: impl Write) -> i32 {
     let args = parse_args(args);
     let text = text::Text::for_tag(&args.lang);
