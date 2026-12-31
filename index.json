@@ -671,6 +671,16 @@
             }
           ]
         }
+      },
+      "downloads": {
+        "x64": {
+          "url": "https://github.com/windowcraftdev/WindowCraftExtensions/releases/download/file-converter-v1.1.0/file-converter-x64.exe",
+          "sha256": "19a18b28278bdf30f25b9d23f2a484c9a2d28e9c6737ac29eba5cfe5f4079672"
+        },
+        "arm64": {
+          "url": "https://github.com/windowcraftdev/WindowCraftExtensions/releases/download/file-converter-v1.1.0/file-converter-arm64.exe",
+          "sha256": "62fab0568c4aeef0e161eb50e8de932023b9def38ae879dc3cfd4c9b7c0f57c7"
+        }
       }
     },
     {

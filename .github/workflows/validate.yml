@@ -17,6 +17,25 @@ jobs:
         with:
           node-version: '20'
       - run: node scripts/build-index.mjs --check
+      - name: Verify published extension downloads
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          node --input-type=module <<'JS'
+          import { createHash } from 'node:crypto';
+          import { readFile } from 'node:fs/promises';
+          const { extensions } = JSON.parse(await readFile('index.json', 'utf8'));
+          for (const entry of extensions) {
+            for (const [arch, download] of Object.entries(entry.downloads ?? {})) {
+              const label = [entry.id, entry.version, arch].join(' ');
+              const response = await fetch(download.url, { signal: AbortSignal.timeout(120000) });
+              if (!response.ok) throw new Error(label + ' HTTP ' + response.status);
+              const hash = createHash('sha256');
+              for await (const chunk of response.body) hash.update(chunk);
+              if (hash.digest('hex') !== download.sha256) throw new Error(label + ' SHA-256 mismatch');
+              console.log(label + ' SHA-256 verified');
+            }
+          }
+          JS
 
   build:
     needs: index
